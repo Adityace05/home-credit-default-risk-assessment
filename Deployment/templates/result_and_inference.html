@@ -20,16 +20,16 @@
 	</div>
 	<div class = 'explanation'>
 		<br>
-		The model's prediction for Potential Defaulters could be due to following reasons:
+		General factors linked to default risk (not specific to this client):
 		<ol><li><b>Less Education</b></li>
 			<li><b>Lower Level Jobs</b> - Low level jobs could imply less salaries, and less financial stability.</li>
-			<li><b>Smaller Values of EXT_SORUCE Mean</b> - These values might be related to the Credit Score, and lower values may suggest poor credit history.</li>
+			<li><b>Smaller Values of EXT_SOURCE Mean</b> - These values might be related to the Credit Score, and lower values may suggest poor credit history.</li>
 			<li><b>Larger values of TARGET_NEIGHBORS_500_MEAN</b> - If the neighbors of a particular client have had high Defaulting habits, it is likely that the given client could also show Defaulting Behaviour.</li>
 			<li><b>High Interest Rates and Interest Share</b> - If the interest rates are very high, the clients might have a difficulty in repayments, and might end up Defaulting.</li>
 		</ol><br>
 	</div>
 	<div class = 'result'>
-		<h1>Based on the model's prediction, the Client is <b><u>{{output_class}}</u></b> with a probability of <b><u>{{output_proba}}</u></b>.</h1>
+		<h1>The Client's default risk score is <u>{{ output_proba }}</u>, which is <u>{{ output_class }}</u>. The cut-off is {{ cutoff }}.</h1>
 
 		<form id = 'go-back' method = 'post' action = '/home'>
 			<input type = 'submit' class = 'back submit' value = 'Make Another Prediction'>

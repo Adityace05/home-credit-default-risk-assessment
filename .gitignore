@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+data/
+*.db
+*.tmp
+Deployment/Final Pipeline Files/Grouped Interactions/
+
+wheels/
+*.bak
+
+wheels/
+*.bak

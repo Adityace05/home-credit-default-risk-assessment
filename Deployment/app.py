@@ -1,58 +1,85 @@
-from flask import Flask, request
-import pandas as pd
-import numpy as np
-import gc
+import logging
 import pickle
 import sqlite3
+from pathlib import Path
+
 import flask
-#pipeline contains the entire pipeline for prediction of query point
+import numpy as np
+import pandas as pd
+
 from pipeline import final_pipeline
 
-app = Flask(__name__)
+FILES = Path(__file__).resolve().parent / "Final Pipeline Files"
 
-#instantiating the pipeline
-file_directory = 'Final Pipeline Files/'
-test_predictor_class = final_pipeline(file_directory = file_directory)
+app = flask.Flask(__name__)
+_cache = {}
 
-with open(file_directory + 'application_table_dtypes.pkl', 'rb') as f:
-	application_dtypes = pickle.load(f)
-	
-#home page
-@app.route('/', methods = ['GET'])
+
+def resources():
+    """Load the models once, on first use."""
+    if not _cache:
+        with open(FILES / "application_table_dtypes.pkl", "rb") as f:
+            _cache["dtypes"] = pickle.load(f)
+        _cache["pipeline"] = final_pipeline(file_directory=f"{FILES}/")
+    return _cache
+
+
+def form_page(error=None, status=200):
+    return flask.render_template("predict.html", error=error), status
+
+
+@app.route("/")
 def home_page():
-    return flask.render_template('home-page.html')
+    return flask.render_template("home-page.html")
 
-#prediction page
-@app.route('/home', methods = ['POST', 'GET'])
+
+@app.route("/home", methods=["GET", "POST"])
 def inputs_page():
-	return flask.render_template('predict.html')
+    return form_page()
 
-#results page
-@app.route('/predict', methods = ['POST'])
+
+@app.route("/predict", methods=["POST"])
 def prediction():
-	conn = sqlite3.connect(file_directory + 'HOME_CREDIT_DB.db')
-    #getting the SK_ID_CURR from user
-	sk_id_curr = request.form.to_dict()['SK_ID_CURR']
-	sk_id_curr = int(sk_id_curr)
-	test_datapoint = pd.read_sql_query(f'SELECT * FROM applications WHERE SK_ID_CURR == {sk_id_curr}', conn)
-	test_datapoint = test_datapoint.replace([None], np.nan)
-	test_datapoint = test_datapoint.astype(application_dtypes)
-	predicted_proba, predicted_class, data_for_display = test_predictor_class.predict(test_datapoint)
+    try:
+        sk_id_curr = int(flask.request.form.get("SK_ID_CURR", ""))
+    except ValueError:
+        return form_page("Enter a whole number as the customer ID.", 400)
+    if not 100001 <= sk_id_curr <= 456255:
+        return form_page("Customer ID must be between 100001 and 456255.", 400)
 
-	if predicted_class == 1:
-		prediction = 'a Potential Defaulter'
-	else:
-		prediction = 'not a Defaulter'
-		predicted_proba = 1 - predicted_proba
+    database = FILES / "HOME_CREDIT_DB.db"
+    if not database.is_file():
+        return form_page("Database not found. Run: python build_data.py", 503)
 
-	data_for_display = pd.concat([test_datapoint[['NAME_EDUCATION_TYPE', 'OCCUPATION_TYPE']], data_for_display.reset_index(drop = True)], axis = 1)
-	data_for_display = data_for_display.to_html(classes = 'data', header = 'true', index = False)
+    conn = sqlite3.connect(database)
+    try:
+        row = pd.read_sql_query("SELECT * FROM applications WHERE SK_ID_CURR = ?",
+                                conn, params=(sk_id_curr,))
+    finally:
+        conn.close()
+    if row.empty:
+        return form_page(f"No application found for customer {sk_id_curr}.", 404)
 
-	conn.close()
-	gc.collect()
+    try:
+        loaded = resources()
+        row = row.replace([None], np.nan).astype(loaded["dtypes"])
+        probability, label, details = loaded["pipeline"].predict(row)
+    except Exception:
+        logging.exception("Prediction failed for %s", sk_id_curr)
+        return form_page("Prediction failed. See the server log for details.", 500)
 
-	return flask.render_template('result_and_inference.html', tables = [data_for_display],
-			output_proba = predicted_proba, output_class = prediction, sk_id_curr = sk_id_curr)
+    cutoff = loaded["pipeline"].threshold
+    verdict = "above the risk threshold" if label == 1 else "below the risk threshold"
+    # "Borderline" is a display choice: within 1 percentage point of the cut-off.
+    if abs(probability - cutoff) < 0.01:
+        verdict += " (borderline)"
 
-if __name__ == '__main__':
-	app.run(host = '0.0.0.0', port = 5000)
+    table = pd.concat([row[["NAME_EDUCATION_TYPE", "OCCUPATION_TYPE"]].reset_index(drop=True),
+                       details.reset_index(drop=True)], axis=1)
+    return flask.render_template(
+        "result_and_inference.html", tables=[table.fillna("Not provided").to_html(classes="data", index=False, na_rep="Not provided")],
+        output_proba=f"{probability:.2%}", output_class=verdict, cutoff=f"{cutoff:.2%}", sk_id_curr=sk_id_curr)
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)

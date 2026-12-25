@@ -14,3 +14,14 @@ The Repository contains following files:<br>
   <li><b>Deployment Folder</b><br>
     This folder contains all the necessary files which would be needed for deploying the web-app on any remote server. Due to file size limitation, the Database is missing from this folder, which can be downloaded from <a href = 'https://drive.google.com/file/d/1nskYRC0xn68qgxeN_Zlz3wqkkulpLlaD/view?usp=sharing'>here</a>, and pasted to inside this 'Final Pipeline Files' folder inside this folder.<br>
   The deployed model can be tested from the link: http://ec2-18-222-96-92.us-east-2.compute.amazonaws.com:5000/</li>  </ol>
+
+## Run locally
+
+1. Put the Kaggle CSVs (or the sample) in `data/raw/`.
+2. With Docker: `docker build -t credit-risk .` then `docker run -p 5000:5000 credit-risk`.
+3. Without Docker (Python 3.8):
+   `pip install -r requirements.txt`, `python build_data.py`, `python Deployment/app.py`.
+4. Open http://localhost:5000 and run tests with `pytest`.
+
+The database link above is not needed: `build_data.py` creates the database.
+Group statistics built from a sample are approximate, so scores can differ from the original model.

@@ -110,13 +110,12 @@ class final_pipeline:
         #dropping flag columns
         flag_cols_to_drop = ['FLAG_DOCUMENT_2','FLAG_DOCUMENT_4','FLAG_DOCUMENT_10','FLAG_DOCUMENT_12',
                     'FLAG_DOCUMENT_20']
-        data = data.drop(flag_cols_to_drop, axis = 1)
+        data = data.drop(flag_cols_to_drop, axis = 1)  # returns a copy, caller's data is untouched
         #converting age to years
         data['DAYS_BIRTH'] = data['DAYS_BIRTH'] * -1 / 365
         #removing erroneous points
-        data['DAYS_EMPLOYED'][data['DAYS_EMPLOYED'] == 365243] = np.nan
-        data['OBS_30_CNT_SOCIAL_CIRCLE'][data['OBS_30_CNT_SOCIAL_CIRCLE'] > 30] == np.nan
-        data['OBS_60_CNT_SOCIAL_CIRCLE'][data['OBS_60_CNT_SOCIAL_CIRCLE'] > 30] == np.nan
+        data.loc[data['DAYS_EMPLOYED'] == 365243, 'DAYS_EMPLOYED'] = np.nan
+        # Social-circle counts above 30 are deliberately kept: the model was trained with them.
         #filling NaN values for categorical columns with 'XNA'
         categorical_columns = data.dtypes[data.dtypes == 'object'].index.tolist()
         data[categorical_columns] = data[categorical_columns].fillna('XNA')
@@ -134,7 +133,7 @@ class final_pipeline:
             #checking if the value is missing or not
             if data[ext_col].isna().sum() > 0:
                 X_test_missing = data[data[ext_col].isna()][columns_for_modelling]
-                data[ext_col][data[ext_col].isna()] = xgbr_ext_models[index].predict(X_test_missing)
+                data.loc[data[ext_col].isna(), ext_col] = xgbr_ext_models[index].predict(X_test_missing)
                 
             #adding the predicted column to columns for modelling for next column's prediction
             columns_for_modelling = columns_for_modelling + [ext_col]
@@ -169,7 +168,7 @@ class final_pipeline:
         data['PER_CAPITA_INCOME'] = data['AMT_INCOME_TOTAL'] / (data['CNT_FAM_MEMBERS'] + 1)
         #region ratings
         data['REGIONS_RATING_INCOME_MUL'] = (data['REGION_RATING_CLIENT'] + data['REGION_RATING_CLIENT_W_CITY']) * data['AMT_INCOME_TOTAL'] / 2
-        data['REGION_RATING_MAX'] = [max(ele1, ele2) for ele1, ele2 in zip(data['REGION_RATING_CLIENT'], data['REGION_RATING_CLIENT_W_CITY'])]
+        # Named MAX but holds the minimum. The model was trained this way, so keep it until retraining.
         data['REGION_RATING_MAX'] = [min(ele1, ele2) for ele1, ele2 in zip(data['REGION_RATING_CLIENT'], data['REGION_RATING_CLIENT_W_CITY'])]
         data['REGION_RATING_MEAN'] = (data['REGION_RATING_CLIENT'] + data['REGION_RATING_CLIENT_W_CITY']) / 2
         data['REGION_RATING_MUL'] = data['REGION_RATING_CLIENT'] * data['REGION_RATING_CLIENT_W_CITY']
@@ -268,7 +267,7 @@ class final_pipeline:
             
 
         sk_id_curr = data.SK_ID_CURR.values[0]
-        relational_point = pd.read_sql_query(f'SELECT * FROM relational_table WHERE SK_ID_CURR == {sk_id_curr}', conn)
+        relational_point = pd.read_sql_query('SELECT * FROM relational_table WHERE SK_ID_CURR = ?', conn, params = (int(sk_id_curr),))
         relational_point = relational_point.replace([None], np.nan)
         relational_point = relational_point.astype(self.relational_dtypes)
         #merging with the relational table
@@ -338,8 +337,10 @@ class final_pipeline:
         values.
         '''
         conn = sqlite3.connect(self.file_directory + 'HOME_CREDIT_DB.db')
-        test_data = self.preprocessing(input_data, conn)
-        conn.close()
+        try:
+            test_data = self.preprocessing(input_data, conn)
+        finally:
+            conn.close()
         test_predicted_probability = 0
         for model in [self.final_lgb_1, self.final_lgb_2, self.final_lgb_3]:
             test_predicted_probability += model.predict_proba(test_data, num_iteration = model.best_iteration_)[:,1] / 3
